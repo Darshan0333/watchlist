@@ -1,0 +1,352 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2f4fd0">
+<style>body{margin:0;min-height:100vh;padding-top:env(safe-area-inset-top,0px)}[hidden]{display:none!important}</style>
+<title>Watch list</title>
+<meta name="claude:search" content="A watch list for movies and series. Entries can repeat daily with a date for each day, skipped days collect in a Missed tab, and watched items move to a Completed tab. Also known as a watch tracker or to-do list.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: add form, three tabs, dated rows in one column */
+:root{--bg:#f3f5fa;--card:#fff;--fg:#17203a;--mute:#5d6780;--line:#dbe0ec;--acc:#2f4fd0;--on:#fff;--late:#b3402a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11141f;--card:#1b2030;--fg:#e8ebf5;--mute:#9aa3ba;--line:#2d344a;--acc:#8ea2ff;--on:#11141f;--late:#ff9b85;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11141f;--card:#1b2030;--fg:#e8ebf5;--mute:#9aa3ba;--line:#2d344a;--acc:#8ea2ff;--on:#11141f;--late:#ff9b85;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:520px;margin:0 auto;padding-block:20px 90px}
+h1{font-size:1.6rem;margin:0}
+.sub,.note,.meta{color:var(--mute);font-size:.85rem}
+form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0;display:grid;gap:10px}
+.day{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;gap:4px;align-items:center}
+input,button,select{font:inherit;color:inherit}
+select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+input[type=text],input[type=date]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0;width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row input[type=date]{width:auto;flex:1}
+button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.primary{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}
+nav{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+nav button{grid-column:span 2;padding:9px 4px;min-width:0}
+nav button:nth-child(-n+2){grid-column:span 3}
+nav button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+h2{font-size:1rem;margin:18px 0 6px}
+ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+li{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;gap:12px;align-items:center;padding:10px 12px}
+li .t{flex:1;min-width:0;overflow-wrap:anywhere}
+li .meta{display:block}
+li.late .meta{color:var(--late)}
+.tick{width:28px;height:28px;border-radius:50%;border:2px solid var(--acc);flex:none;padding:0}
+.empty{padding:24px 0;text-align:center;color:var(--mute)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;width:max-content;max-width:92%}
+#toast button{border-color:var(--bg)}
+</style>
+</head><body>
+<main>
+  <h1>Watch list</h1>
+  <div class="sub" id="today"></div>
+  <form id="f">
+    <input type="text" id="title" placeholder="Movie or series name" maxlength="120" required aria-label="Title">
+    <div class="row">
+      <label><input type="radio" name="type" value="movie" checked> Movie</label>
+      <label><input type="radio" name="type" value="series"> Series</label>
+    </div>
+    <select id="mode" aria-label="When">
+      <option value="none">Just a task (no date)</option>
+      <option value="dates">Specific date or dates</option>
+      <option value="daily">Every day</option>
+      <option value="weekly">Certain days of the week</option>
+    </select>
+    <div class="row" id="week" role="group" aria-label="Days of the week" hidden></div>
+    <div class="row" id="dateRow">
+      <label for="start" id="startLabel">On</label>
+      <input type="date" id="start">
+      <button type="button" id="more">+ Another date</button>
+    </div>
+    <div class="row" id="chips"></div>
+    <button class="primary" id="add" disabled>Add</button>
+  </form>
+  <nav>
+    <button type="button" data-tab="today">Today</button>
+    <button type="button" data-tab="missed">Missed</button>
+    <button type="button" data-tab="movie">Movies</button>
+    <button type="button" data-tab="series">Series</button>
+    <button type="button" data-tab="done">Completed</button>
+  </nav>
+  <div id="list"><p class="empty">Loading your list…</p></div>
+  <p class="note" id="status"></p>
+  <button type="button" id="auth" hidden>Sign in with Google</button>
+</main>
+<div id="toast" hidden><span id="msg"></span><button type="button" id="undo">Undo</button></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = "daily-todo";
+const iso = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+const today = () => iso(new Date());
+const parse = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const nice = s => parse(s).toLocaleDateString("en-IN", {weekday:"short", day:"numeric", month:"short", year:"numeric"});
+
+let tasks = {}, tab = "today", col = null, ready = false, shownDay = today(), toastTimer, confirmId = null;
+const queue = {};
+
+const mode = t => t.mode || (t.daily ? "daily" : t.type === "series" ? "dates" : "none");
+const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const repeats = t => mode(t) === "daily" || mode(t) === "weekly";
+const schedule = t => (mode(t) === "daily" ? "Every day" : "Every " + t.days.map(i => DAYS[i]).join(", ")) + " from " + nice(t.start);
+const isDone = t => Object.values(t.done || {}).some(Boolean);
+// entries still to tick, up to today (an undated task counts as today until done)
+function pending(t) {
+  if (t.finished) return [];
+  const m = mode(t), end = today();
+  if (m === "none") return isDone(t) ? [] : [end];
+  let out = [];
+  if (m === "dates") out = (t.dates || [t.start]).filter(d => d <= end);
+  else for (const d = parse(t.start); iso(d) <= end; d.setDate(d.getDate()+1)) { if (m === "daily" || t.days.includes(d.getDay())) out.push(iso(d)); }
+  return out.filter(d => !(t.done && t.done[d]));
+}
+// still belongs in the Movies or Series list
+const open = t => !t.finished && (repeats(t) || (mode(t) === "none" ? !isDone(t) : (t.dates || [t.start]).some(d => !(t.done && t.done[d]))));
+const kind = t => t.type || (t.daily ? "series" : "movie");
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function tick(id, t, date) {
+  const b = el("button", "tick");
+  b.type = "button";
+  b.setAttribute("aria-label", "Mark " + t.title + " watched");
+  b.onclick = () => mark(id, date, true);
+  return b;
+}
+function row(id, t, date) {
+  const late = date < today();
+  const li = el("li", late ? "late" : "");
+  const s = el("span", "t", t.title);
+  s.append(el("span", "meta", mode(t) === "none" ? (kind(t) === "movie" ? "Movie" : "Series") :
+    (late ? "Missed · " : date === today() ? "Today · " : "") + nice(date)));
+  li.append(tick(id, t, date), s);
+  return li;
+}
+function render() {
+  $("today").textContent = nice(today());
+  const all = Object.entries(tasks).sort((a,b) => a[1].title.localeCompare(b[1].title));
+  const missed = all.map(([id,t]) => [id, t, pending(t).filter(d => d < today())]).filter(x => x[2].length);
+  const count = missed.reduce((n,x) => n + x[2].length, 0);
+  document.querySelectorAll("nav button").forEach(b => {
+    b.setAttribute("aria-pressed", b.dataset.tab === tab);
+    if (b.dataset.tab === "missed") b.textContent = count ? "Missed (" + count + ")" : "Missed";
+  });
+  if (!ready) return;
+  const box = $("list");
+  box.textContent = "";
+  if (tab === "today") {
+    const ul = el("ul");
+    all.forEach(([id,t]) => { if (pending(t).includes(today())) ul.append(row(id, t, today())); });
+    box.append(ul.children.length ? ul : el("p", "empty", all.length ? "Nothing left to watch today." : "Your list is empty. Add a movie or series above."));
+  } else if (tab === "missed") {
+    missed.forEach(([id,t,dates]) => {
+      box.append(el("h2", "", t.title + " · " + dates.length + " missed"));
+      const ul = el("ul");
+      dates.forEach(d => ul.append(row(id, t, d)));
+      box.append(ul);
+    });
+    if (!missed.length) box.append(el("p", "empty", "No missed days."));
+  } else if (tab === "done") {
+    ["movie", "series"].forEach(k => {
+      const ul = el("ul");
+      all.filter(x => kind(x[1]) === k).forEach(([id,t]) => {
+        if (t.finished) ul.append(item(t.title, "Series finished · " + nice(t.finished), "Restore", () => patch(id, {finished: ""})));
+        Object.keys(t.done || {}).filter(d => t.done[d]).sort().reverse().forEach(d =>
+          ul.append(item(t.title, "Watched · " + nice(d), "Restore", () => mark(id, d, false))));
+      });
+      if (ul.children.length) box.append(el("h2", "", k === "movie" ? "Movies" : "Series"), ul);
+    });
+    if (!box.children.length) box.append(el("p", "empty", "Nothing completed yet."));
+  } else {
+    const ul = el("ul");
+    all.forEach(([id,t]) => {
+      if (kind(t) !== tab || !open(t)) return;
+      const m = mode(t);
+      const li = item(t.title, m === "none" ? "No date" : repeats(t) ? schedule(t) :
+        "For " + (t.dates || [t.start]).filter(d => !(t.done && t.done[d])).map(nice).join("; "),
+        confirmId === id ? "Confirm delete" : "Delete", () => {
+          if (confirmId !== id) { confirmId = id; render(); return; }
+          confirmId = null; remove(id);
+        });
+      if (m === "none") li.prepend(tick(id, t, today()));
+      if (tab === "series" && repeats(t)) {
+        const f = el("button", "", "Finish");
+        f.type = "button";
+        f.onclick = () => patch(id, {finished: today()});
+        li.append(f);
+      }
+      ul.append(li);
+    });
+    box.append(ul.children.length ? ul : el("p", "empty", tab === "movie" ? "No movies to watch." : "No series in progress."));
+  }
+}
+function item(title, meta, label, action) {
+  const li = el("li"), s = el("span", "t", title), b = el("button", "", label);
+  s.append(el("span", "meta", meta));
+  b.type = "button";
+  b.onclick = action;
+  li.append(s, b);
+  return li;
+}
+function patch(id, change) {
+  if (col) write(id, () => col.doc(id).update(change));
+  else { Object.assign(tasks[id], change); saveLocal(); render(); }
+}
+
+function saveLocal() {
+  try { localStorage.setItem(KEY, JSON.stringify(tasks)); }
+  catch (e) { $("status").textContent = "This browser is blocking storage, so tasks will be lost on reload."; }
+}
+function write(id, fn) {
+  queue[id] = (queue[id] || Promise.resolve()).then(fn).catch(() => {
+    $("status").textContent = "That change couldn't be saved. Check your connection and try again.";
+  });
+}
+function mark(id, date, val) {
+  if (col) write(id, () => col.doc(id).update({done: {[date]: val}}));
+  else { tasks[id].done = {...tasks[id].done, [date]: val}; saveLocal(); render(); }
+  if (!val) { $("toast").hidden = true; return; }
+  $("msg").textContent = "Watched: " + nice(date);
+  $("undo").onclick = () => mark(id, date, false);
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").hidden = true, 5000);
+}
+function remove(id) {
+  $("toast").hidden = true;
+  if (col) write(id, () => col.doc(id).delete());
+  else { delete tasks[id]; saveLocal(); render(); }
+}
+
+$("start").value = today();
+const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear()-1);
+$("start").min = iso(yearAgo);
+let picked = [];
+function form() {
+  const m = $("mode").value;
+  $("dateRow").hidden = m === "none";
+  $("more").hidden = m !== "dates";
+  $("week").hidden = m !== "weekly";
+  $("startLabel").textContent = m === "daily" || m === "weekly" ? "Starting" : "On";
+  const box = $("chips");
+  box.textContent = "";
+  box.hidden = m !== "dates" || !picked.length;
+  picked.forEach(d => {
+    const b = el("button", "", nice(d) + " ✕");
+    b.type = "button";
+    b.setAttribute("aria-label", "Remove " + nice(d));
+    b.onclick = () => { picked = picked.filter(x => x !== d); form(); };
+    box.append(b);
+  });
+}
+[1,2,3,4,5,6,0].forEach(i => {
+  const l = el("label", "day"), c = el("input");
+  c.type = "checkbox"; c.name = "day"; c.value = i;
+  l.append(c, DAYS[i]);
+  $("week").append(l);
+});
+$("mode").onchange = form;
+$("more").onclick = () => {
+  const d = $("start").value;
+  if (d && !picked.includes(d)) picked = [...picked, d].sort();
+  $("start").value = "";
+  form();
+};
+document.querySelectorAll("[name=type]").forEach(i => i.onchange = () => { $("mode").value = i.value === "series" ? "daily" : "none"; form(); });
+form();
+$("f").onsubmit = e => {
+  e.preventDefault();
+  const title = $("title").value.trim();
+  if (!title || !ready) return;
+  const m = $("mode").value, v = $("start").value;
+  const dates = [...new Set([...picked, v].filter(Boolean))].sort();
+  const days = [...document.querySelectorAll("[name=day]:checked")].map(c => +c.value);
+  if (m === "weekly" && !days.length) { $("status").textContent = "Choose at least one day of the week."; return; }
+  if (m === "dates" && !dates.length || (m === "daily" || m === "weekly") && !v) { $("status").textContent = "Pick a date first."; return; }
+  const id = "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  const t = {title, type: document.querySelector("[name=type]:checked").value, mode: m, daily: m === "daily",
+    days: m === "weekly" ? days : [], start: m === "daily" || m === "weekly" ? v : m === "dates" ? dates[0] : today(), dates: m === "dates" ? dates : [], done: {}};
+  if (col) write(id, () => col.doc(id).set(t));
+  else { tasks[id] = t; saveLocal(); }
+  tab = t.type;
+  picked = []; document.querySelectorAll("[name=day]").forEach(c => c.checked = false); $("start").value = today(); form();
+  $("title").value = "";
+  render();
+};
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; confirmId = null; render(); });
+const rollover = () => { if (today() !== shownDay) { shownDay = today(); $("start").value = shownDay; render(); } };
+setInterval(rollover, 30000);
+document.addEventListener("visibilitychange", rollover);
+
+function start() { ready = true; $("add").disabled = false; render(); }
+function useLocal() {
+  try { tasks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  $("status").textContent = "Your list is saved in this browser only.";
+  start();
+}
+// Firestore, wrapped so the rest of the page can use it unchanged
+function cloud(ref) {
+  const fail = () => $("status").textContent = "A change couldn't be synced. Check your Firestore rules.";
+  const send = p => { p.catch(fail); return Promise.resolve(); }; // don't wait: offline writes are queued
+  return {
+    doc: id => ({
+      set: v => send(ref.doc(id).set(v)),
+      update: v => send(ref.doc(id).set(v, {merge: true})),
+      delete: () => send(ref.doc(id).delete())
+    }),
+    onSnapshot: (next, error) => ref.onSnapshot({includeMetadataChanges: true}, next, error)
+  };
+}
+(() => {
+  render();
+  if (!window.firebase || typeof firebaseConfig === "undefined" || !firebaseConfig.apiKey) {
+    useLocal();
+    $("status").textContent = "Sync is not set up yet. Saved on this device only.";
+    return;
+  }
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth(), db = firebase.firestore(), button = $("auth");
+  db.enablePersistence({synchronizeTabs: true}).catch(() => {});
+  let stop = null;
+  button.onclick = () => {
+    if (auth.currentUser) return auth.signOut();
+    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+      .catch(e => $("status").textContent = "Sign-in failed: " + e.code);
+  };
+  auth.onAuthStateChanged(user => {
+    if (stop) stop();
+    stop = null; tasks = {}; ready = false; col = null;
+    $("add").disabled = true; button.hidden = false;
+    button.textContent = user ? "Sign out" : "Sign in with Google";
+    $("list").textContent = "";
+    render();
+    if (!user) { $("status").textContent = "Sign in with the same Google account on each device to sync."; return; }
+    col = cloud(db.collection("users/" + user.uid + "/items"));
+    try { // carry over anything added before sync was set up
+      const old = JSON.parse(localStorage.getItem(KEY)) || {};
+      Object.entries(old).forEach(([id,t]) => col.doc(id).set(t));
+      localStorage.removeItem(KEY);
+    } catch (e) {}
+    stop = col.onSnapshot(snap => {
+      tasks = {};
+      snap.docs.forEach(d => tasks[d.id] = d.data());
+      $("status").textContent = snap.metadata.fromCache ? "Offline or connecting. Changes will sync later." : "Synced as " + user.email;
+      start();
+    }, () => $("status").textContent = "Couldn't load your list. Check your Firestore rules.");
+  });
+})();
+</script>
+
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
+</body></html>
