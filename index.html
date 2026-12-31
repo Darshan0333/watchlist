@@ -18,6 +18,7 @@ h1{font-size:1.6rem;margin:0}
 .sub,.note,.meta{color:var(--mute);font-size:.85rem}
 form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0;display:grid;gap:10px}
 .day{border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;gap:4px;align-items:center}
+input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:72px}
 input,button,select{font:inherit;color:inherit}
 select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
 input[type=text],input[type=date]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0;width:100%}
@@ -31,8 +32,8 @@ nav button:nth-child(-n+2){grid-column:span 3}
 nav button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 h2{font-size:1rem;margin:18px 0 6px}
 ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
-li{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;gap:12px;align-items:center;padding:10px 12px}
-li .t{flex:1;min-width:0;overflow-wrap:anywhere}
+li{flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;gap:12px;align-items:center;padding:10px 12px}
+li .t{flex:1;min-width:140px;overflow-wrap:anywhere}
 li .meta{display:block}
 li.late .meta{color:var(--late)}
 .tick{width:28px;height:28px;border-radius:50%;border:2px solid var(--acc);flex:none;padding:0}
@@ -51,6 +52,15 @@ li.late .meta{color:var(--late)}
       <label><input type="radio" name="type" value="movie" checked> Movie</label>
       <label><input type="radio" name="type" value="series"> Series</label>
     </div>
+    <div class="row" id="epRow" hidden>
+      <label>Season <input type="number" id="season" min="1" value="1"></label>
+      <label>Next episode <input type="number" id="episode" min="1" value="1"></label>
+    </div>
+    <select id="platform" aria-label="Where to watch">
+      <option value="">Where to watch (optional)</option>
+      <option>Netflix</option><option>Prime Video</option><option>JioHotstar</option><option>SonyLIV</option>
+      <option>ZEE5</option><option>YouTube</option><option>Theatre</option><option>Other</option>
+    </select>
     <select id="mode" aria-label="When">
       <option value="none">Just a task (no date)</option>
       <option value="dates">Specific date or dates</option>
@@ -65,6 +75,7 @@ li.late .meta{color:var(--late)}
     </div>
     <div class="row" id="chips"></div>
     <button class="primary" id="add" disabled>Add</button>
+    <button type="button" id="cancel" hidden>Cancel editing</button>
   </form>
   <nav>
     <button type="button" data-tab="today">Today</button>
@@ -97,19 +108,22 @@ const mode = t => t.mode || (t.daily ? "daily" : t.type === "series" ? "dates" :
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const repeats = t => mode(t) === "daily" || mode(t) === "weekly";
 const schedule = t => (mode(t) === "daily" ? "Every day" : "Every " + t.days.map(i => DAYS[i]).join(", ")) + " from " + nice(t.start);
+const tracked = t => kind(t) === "series" && t.episode > 0;
+const info = (t, ep = true) => [ep && tracked(t) ? "Next: S" + t.season + " E" + t.episode : "", t.platform].filter(Boolean).join(" · ");
+const withInfo = (text, t) => [info(t), text].filter(Boolean).join(" · ");
 const isDone = t => Object.values(t.done || {}).some(Boolean);
 // entries still to tick, up to today (an undated task counts as today until done)
 function pending(t) {
   if (t.finished) return [];
   const m = mode(t), end = today();
-  if (m === "none") return isDone(t) ? [] : [end];
+  if (m === "none") return isDone(t) && !tracked(t) ? [] : [end];
   let out = [];
   if (m === "dates") out = (t.dates || [t.start]).filter(d => d <= end);
   else for (const d = parse(t.start); iso(d) <= end; d.setDate(d.getDate()+1)) { if (m === "daily" || t.days.includes(d.getDay())) out.push(iso(d)); }
   return out.filter(d => !(t.done && t.done[d]));
 }
 // still belongs in the Movies or Series list
-const open = t => !t.finished && (repeats(t) || (mode(t) === "none" ? !isDone(t) : (t.dates || [t.start]).some(d => !(t.done && t.done[d]))));
+const open = t => !t.finished && (repeats(t) || (mode(t) === "none" ? !isDone(t) || tracked(t) : (t.dates || [t.start]).some(d => !(t.done && t.done[d]))));
 const kind = t => t.type || (t.daily ? "series" : "movie");
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -128,8 +142,8 @@ function row(id, t, date) {
   const late = date < today();
   const li = el("li", late ? "late" : "");
   const s = el("span", "t", t.title);
-  s.append(el("span", "meta", mode(t) === "none" ? (kind(t) === "movie" ? "Movie" : "Series") :
-    (late ? "Missed · " : date === today() ? "Today · " : "") + nice(date)));
+  s.append(el("span", "meta", withInfo(mode(t) === "none" ? (kind(t) === "movie" ? "Movie" : "Series") :
+    (late ? "Missed · " : date === today() ? "Today · " : "") + nice(date), t)));
   li.append(tick(id, t, date), s);
   return li;
 }
@@ -161,9 +175,9 @@ function render() {
     ["movie", "series"].forEach(k => {
       const ul = el("ul");
       all.filter(x => kind(x[1]) === k).forEach(([id,t]) => {
-        if (t.finished) ul.append(item(t.title, "Series finished · " + nice(t.finished), "Restore", () => patch(id, {finished: ""})));
+        if (t.finished) ul.append(item(t.title, ["Series finished", t.platform, nice(t.finished)].filter(Boolean).join(" · "), "Restore", () => patch(id, {finished: ""})));
         Object.keys(t.done || {}).filter(d => t.done[d]).sort().reverse().forEach(d =>
-          ul.append(item(t.title, "Watched · " + nice(d), "Restore", () => mark(id, d, false))));
+          ul.append(item(t.title, ["Watched", typeof t.done[d] === "string" ? t.done[d] : "", t.platform, nice(d.slice(0, 10))].filter(Boolean).join(" · "), "Restore", () => mark(id, d, false))));
       });
       if (ul.children.length) box.append(el("h2", "", k === "movie" ? "Movies" : "Series"), ul);
     });
@@ -173,19 +187,23 @@ function render() {
     all.forEach(([id,t]) => {
       if (kind(t) !== tab || !open(t)) return;
       const m = mode(t);
-      const li = item(t.title, m === "none" ? "No date" : repeats(t) ? schedule(t) :
-        "For " + (t.dates || [t.start]).filter(d => !(t.done && t.done[d])).map(nice).join("; "),
+      const li = item(t.title, withInfo(m === "none" ? "No date" : repeats(t) ? schedule(t) :
+        "For " + (t.dates || [t.start]).filter(d => !(t.done && t.done[d])).map(nice).join("; "), t),
         confirmId === id ? "Confirm delete" : "Delete", () => {
           if (confirmId !== id) { confirmId = id; render(); return; }
           confirmId = null; remove(id);
         });
       if (m === "none") li.prepend(tick(id, t, today()));
-      if (tab === "series" && repeats(t)) {
+      if (tab === "series" && (repeats(t) || tracked(t))) {
         const f = el("button", "", "Finish");
         f.type = "button";
         f.onclick = () => patch(id, {finished: today()});
         li.append(f);
       }
+      const ed = el("button", "", "Edit");
+      ed.type = "button";
+      ed.onclick = () => edit(id);
+      li.append(ed);
       ul.append(li);
     });
     box.append(ul.children.length ? ul : el("p", "empty", tab === "movie" ? "No movies to watch." : "No series in progress."));
@@ -214,10 +232,20 @@ function write(id, fn) {
   });
 }
 function mark(id, date, val) {
-  if (col) write(id, () => col.doc(id).update({done: {[date]: val}}));
-  else { tasks[id].done = {...tasks[id].done, [date]: val}; saveLocal(); render(); }
+  const t = tasks[id], change = {};
+  let value = val, seen = "";
+  if (tracked(t)) {
+    if (val) {
+      seen = value = "S" + t.season + " E" + t.episode;
+      if (mode(t) === "none") date += "_" + Date.now();
+      change.episode = t.episode + 1;
+    } else change.episode = Math.max(1, t.episode - 1);
+  }
+  change.done = {[date]: value};
+  if (col) write(id, () => col.doc(id).update(change));
+  else { Object.assign(t, change, {done: {...t.done, ...change.done}}); saveLocal(); render(); }
   if (!val) { $("toast").hidden = true; return; }
-  $("msg").textContent = "Watched: " + nice(date);
+  $("msg").textContent = "Watched: " + (seen || nice(date.slice(0, 10)));
   $("undo").onclick = () => mark(id, date, false);
   $("toast").hidden = false;
   clearTimeout(toastTimer);
@@ -232,8 +260,32 @@ function remove(id) {
 $("start").value = today();
 const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear()-1);
 $("start").min = iso(yearAgo);
-let picked = [];
+let picked = [], editing = null;
+function reset() {
+  editing = null; picked = [];
+  $("title").value = ""; $("platform").value = ""; $("season").value = 1; $("episode").value = 1;
+  document.querySelectorAll("[name=day]").forEach(c => c.checked = false);
+  $("start").value = today(); $("start").min = iso(yearAgo);
+  $("add").textContent = "Add"; $("cancel").hidden = true;
+  form();
+}
+function edit(id) {
+  reset();
+  const t = tasks[id], m = mode(t);
+  editing = id;
+  $("title").value = t.title; $("platform").value = t.platform || "";
+  $("season").value = t.season || 1; $("episode").value = t.episode || 1;
+  document.querySelector("[name=type][value=" + kind(t) + "]").checked = true;
+  $("mode").value = m;
+  document.querySelectorAll("[name=day]").forEach(c => c.checked = (t.days || []).includes(+c.value));
+  if (m === "daily" || m === "weekly") { if (t.start < $("start").min) $("start").min = t.start; $("start").value = t.start; }
+  if (m === "dates") { picked = [...(t.dates || [t.start])]; $("start").value = ""; }
+  $("add").textContent = "Save changes"; $("cancel").hidden = false;
+  form();
+  $("f").scrollIntoView();
+}
 function form() {
+  $("epRow").hidden = document.querySelector("[name=type]:checked").value !== "series";
   const m = $("mode").value;
   $("dateRow").hidden = m === "none";
   $("more").hidden = m !== "dates";
@@ -263,8 +315,9 @@ $("more").onclick = () => {
   $("start").value = "";
   form();
 };
-document.querySelectorAll("[name=type]").forEach(i => i.onchange = () => { $("mode").value = i.value === "series" ? "daily" : "none"; form(); });
+document.querySelectorAll("[name=type]").forEach(i => i.onchange = () => { if (!editing) $("mode").value = i.value === "series" ? "daily" : "none"; form(); });
 form();
+$("cancel").onclick = reset;
 $("f").onsubmit = e => {
   e.preventDefault();
   const title = $("title").value.trim();
@@ -274,14 +327,16 @@ $("f").onsubmit = e => {
   const days = [...document.querySelectorAll("[name=day]:checked")].map(c => +c.value);
   if (m === "weekly" && !days.length) { $("status").textContent = "Choose at least one day of the week."; return; }
   if (m === "dates" && !dates.length || (m === "daily" || m === "weekly") && !v) { $("status").textContent = "Pick a date first."; return; }
-  const id = "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  if (editing && !tasks[editing]) { reset(); return; }
+  const id = editing || "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
   const t = {title, type: document.querySelector("[name=type]:checked").value, mode: m, daily: m === "daily",
-    days: m === "weekly" ? days : [], start: m === "daily" || m === "weekly" ? v : m === "dates" ? dates[0] : today(), dates: m === "dates" ? dates : [], done: {}};
-  if (col) write(id, () => col.doc(id).set(t));
+    days: m === "weekly" ? days : [], start: m === "daily" || m === "weekly" ? v : m === "dates" ? dates[0] : today(), dates: m === "dates" ? dates : [], platform: $("platform").value, season: 0, episode: 0, done: {}};
+  if (t.type === "series") { t.season = Math.max(1, parseInt($("season").value) || 1); t.episode = Math.max(1, parseInt($("episode").value) || 1); }
+  if (editing) { delete t.done; patch(id, t); }
+  else if (col) write(id, () => col.doc(id).set(t));
   else { tasks[id] = t; saveLocal(); }
   tab = t.type;
-  picked = []; document.querySelectorAll("[name=day]").forEach(c => c.checked = false); $("start").value = today(); form();
-  $("title").value = "";
+  reset();
   render();
 };
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; confirmId = null; render(); });
