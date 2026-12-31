@@ -37,6 +37,9 @@ li .t{flex:1;min-width:140px;overflow-wrap:anywhere}
 li .meta{display:block}
 li.late .meta{color:var(--late)}
 .tick{width:28px;height:28px;border-radius:50%;border:2px solid var(--acc);flex:none;padding:0}
+details{flex:1;min-width:0}
+summary{cursor:pointer;overflow-wrap:anywhere}
+details ul li{background:var(--bg)}
 .empty{padding:24px 0;text-align:center;color:var(--mute)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;width:max-content;max-width:92%}
@@ -101,6 +104,7 @@ const today = () => iso(new Date());
 const parse = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
 const nice = s => parse(s).toLocaleDateString("en-IN", {weekday:"short", day:"numeric", month:"short", year:"numeric"});
 
+const expanded = new Set();
 let tasks = {}, tab = "today", col = null, ready = false, shownDay = today(), toastTimer, confirmId = null;
 const queue = {};
 
@@ -175,9 +179,23 @@ function render() {
     ["movie", "series"].forEach(k => {
       const ul = el("ul");
       all.filter(x => kind(x[1]) === k).forEach(([id,t]) => {
-        if (t.finished) ul.append(item(t.title, ["Series finished", t.platform, nice(t.finished)].filter(Boolean).join(" · "), "Restore", () => patch(id, {finished: ""})));
-        Object.keys(t.done || {}).filter(d => t.done[d]).sort().reverse().forEach(d =>
-          ul.append(item(t.title, ["Watched", typeof t.done[d] === "string" ? t.done[d] : "", t.platform, nice(d.slice(0, 10))].filter(Boolean).join(" · "), "Restore", () => mark(id, d, false))));
+        const seen = Object.keys(t.done || {}).filter(d => t.done[d]).sort().reverse();
+        const restore = d => ["Watched", t.platform, nice(d.slice(0, 10))].filter(Boolean).join(" · ");
+        if (k === "movie") {
+          seen.forEach(d => ul.append(item(t.title, restore(d), "Restore", () => mark(id, d, false))));
+          return;
+        }
+        if (!seen.length && !t.finished) return;
+        const li = el("li"), box2 = el("details"), head = el("summary", "", t.title), inner = el("ul");
+        head.append(el("span", "meta", [seen.length + (seen.length === 1 ? " episode watched" : " episodes watched"),
+          t.finished ? "Finished" : "", t.platform].filter(Boolean).join(" · ")));
+        if (t.finished) inner.append(item("Series finished", nice(t.finished), "Restore", () => patch(id, {finished: ""})));
+        seen.forEach(d => inner.append(item(typeof t.done[d] === "string" ? t.done[d] : "Episode", "Watched · " + nice(d.slice(0, 10)), "Restore", () => mark(id, d, false))));
+        box2.open = expanded.has(id);
+        box2.ontoggle = () => box2.open ? expanded.add(id) : expanded.delete(id);
+        box2.append(head, inner);
+        li.append(box2);
+        ul.append(li);
       });
       if (ul.children.length) box.append(el("h2", "", k === "movie" ? "Movies" : "Series"), ul);
     });
