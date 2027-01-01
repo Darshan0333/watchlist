@@ -13,7 +13,7 @@
 :root[data-theme="dark"]{--bg:#11141f;--card:#1b2030;--fg:#e8ebf5;--mute:#9aa3ba;--line:#2d344a;--acc:#8ea2ff;--on:#11141f;--late:#ff9b85;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-main{max-width:520px;margin:0 auto;padding-block:20px 90px}
+main{max-width:520px;margin:0 auto;padding-block:20px 160px}
 h1{font-size:1.6rem;margin:0}
 .sub,.note,.meta{color:var(--mute);font-size:.85rem}
 form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0;display:grid;gap:10px}
@@ -26,10 +26,21 @@ input[type=text],input[type=date]{background:var(--bg);border:1px solid var(--li
 .row input[type=date]{width:auto;flex:1}
 button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
 .primary{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}
-nav{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-nav button{grid-column:span 2;padding:9px 4px;min-width:0}
-nav button:nth-child(-n+2){grid-column:span 3}
-nav button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+nav{display:flex;overflow-x:auto;scrollbar-width:none;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-top:12px}
+nav button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;padding:11px 5px;font-size:.9rem;color:var(--mute)}
+nav button[aria-pressed=true]{color:var(--acc);border-bottom-color:var(--acc);font-weight:600}
+main{min-height:100vh;touch-action:pan-y}
+#list.from-right{animation:r .2s ease-out}
+#list.from-left{animation:l .2s ease-out}
+@keyframes r{from{transform:translateX(40px);opacity:.3}}
+@keyframes l{from{transform:translateX(-40px);opacity:.3}}
+@media (prefers-reduced-motion:reduce){#list{animation:none!important}}
+#fab{position:fixed;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));width:58px;height:58px;border-radius:50%;border:0;background:var(--acc);color:var(--on);font-size:2rem;line-height:1;padding:0;box-shadow:0 4px 14px #0006}
+dialog{border:0;padding:0;background:var(--card);color:var(--fg);width:min(520px,100%);max-width:100%;max-height:90vh;margin:auto auto 0;border-radius:16px 16px 0 0}
+dialog::backdrop{background:#0008}
+dialog form{margin:0;border:0;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+#err{margin:0;color:var(--late)}
+#err:empty{display:none}
 h2{font-size:1rem;margin:18px 0 6px}
 ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 li{flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;gap:12px;align-items:center;padding:10px 12px}
@@ -42,14 +53,28 @@ summary{cursor:pointer;overflow-wrap:anywhere}
 details ul li{background:var(--bg)}
 .empty{padding:24px 0;text-align:center;color:var(--mute)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;width:max-content;max-width:92%}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;width:max-content;max-width:92%}
 #toast button{border-color:var(--bg)}
 </style>
 </head><body>
 <main>
   <h1>Watch list</h1>
   <div class="sub" id="today"></div>
+  <nav>
+    <button type="button" data-tab="today">Today</button>
+    <button type="button" data-tab="missed">Missed</button>
+    <button type="button" data-tab="movie">Movies</button>
+    <button type="button" data-tab="series">Series</button>
+    <button type="button" data-tab="done">Completed</button>
+  </nav>
+  <div id="list"><p class="empty">Loading your list…</p></div>
+  <p class="note" id="status"></p>
+  <button type="button" id="auth" hidden>Sign in with Google</button>
+</main>
+<button type="button" id="fab" aria-label="Add a movie or series">+</button>
+<dialog id="sheet">
   <form id="f">
+    <strong id="formTitle">Add to list</strong>
     <input type="text" id="title" placeholder="Movie or series name" maxlength="120" required aria-label="Title">
     <div class="row">
       <label><input type="radio" name="type" value="movie" checked> Movie</label>
@@ -78,19 +103,10 @@ details ul li{background:var(--bg)}
     </div>
     <div class="row" id="chips"></div>
     <button class="primary" id="add" disabled>Add</button>
-    <button type="button" id="cancel" hidden>Cancel editing</button>
+    <p class="note" id="err" role="alert"></p>
+    <button type="button" id="cancel">Close</button>
   </form>
-  <nav>
-    <button type="button" data-tab="today">Today</button>
-    <button type="button" data-tab="missed">Missed</button>
-    <button type="button" data-tab="movie">Movies</button>
-    <button type="button" data-tab="series">Series</button>
-    <button type="button" data-tab="done">Completed</button>
-  </nav>
-  <div id="list"><p class="empty">Loading your list…</p></div>
-  <p class="note" id="status"></p>
-  <button type="button" id="auth" hidden>Sign in with Google</button>
-</main>
+</dialog>
 <div id="toast" hidden><span id="msg"></span><button type="button" id="undo">Undo</button></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" crossorigin="anonymous"></script>
@@ -166,7 +182,7 @@ function render() {
   if (tab === "today") {
     const ul = el("ul");
     all.forEach(([id,t]) => { if (pending(t).includes(today())) ul.append(row(id, t, today())); });
-    box.append(ul.children.length ? ul : el("p", "empty", all.length ? "Nothing left to watch today." : "Your list is empty. Add a movie or series above."));
+    box.append(ul.children.length ? ul : el("p", "empty", all.length ? "Nothing left to watch today." : "Your list is empty. Tap + to add a movie or series."));
   } else if (tab === "missed") {
     missed.forEach(([id,t,dates]) => {
       box.append(el("h2", "", t.title + " · " + dates.length + " missed"));
@@ -284,7 +300,7 @@ function reset() {
   $("title").value = ""; $("platform").value = ""; $("season").value = 1; $("episode").value = 1;
   document.querySelectorAll("[name=day]").forEach(c => c.checked = false);
   $("start").value = today(); $("start").min = iso(yearAgo);
-  $("add").textContent = "Add"; $("cancel").hidden = true;
+  $("add").textContent = "Add"; $("formTitle").textContent = "Add to list"; $("err").textContent = "";
   form();
 }
 function edit(id) {
@@ -298,9 +314,9 @@ function edit(id) {
   document.querySelectorAll("[name=day]").forEach(c => c.checked = (t.days || []).includes(+c.value));
   if (m === "daily" || m === "weekly") { if (t.start < $("start").min) $("start").min = t.start; $("start").value = t.start; }
   if (m === "dates") { picked = [...(t.dates || [t.start])]; $("start").value = ""; }
-  $("add").textContent = "Save changes"; $("cancel").hidden = false;
+  $("add").textContent = "Save changes"; $("formTitle").textContent = "Edit";
   form();
-  $("f").scrollIntoView();
+  $("sheet").showModal();
 }
 function form() {
   $("epRow").hidden = document.querySelector("[name=type]:checked").value !== "series";
@@ -335,7 +351,10 @@ $("more").onclick = () => {
 };
 document.querySelectorAll("[name=type]").forEach(i => i.onchange = () => { if (!editing) $("mode").value = i.value === "series" ? "daily" : "none"; form(); });
 form();
-$("cancel").onclick = reset;
+$("fab").onclick = () => $("sheet").showModal();
+$("cancel").onclick = () => $("sheet").close();
+$("sheet").onclick = e => { if (e.target === $("sheet")) $("sheet").close(); };
+$("sheet").addEventListener("close", () => { if (editing) reset(); });
 $("f").onsubmit = e => {
   e.preventDefault();
   const title = $("title").value.trim();
@@ -343,8 +362,8 @@ $("f").onsubmit = e => {
   const m = $("mode").value, v = $("start").value;
   const dates = [...new Set([...picked, v].filter(Boolean))].sort();
   const days = [...document.querySelectorAll("[name=day]:checked")].map(c => +c.value);
-  if (m === "weekly" && !days.length) { $("status").textContent = "Choose at least one day of the week."; return; }
-  if (m === "dates" && !dates.length || (m === "daily" || m === "weekly") && !v) { $("status").textContent = "Pick a date first."; return; }
+  if (m === "weekly" && !days.length) { $("err").textContent = "Choose at least one day of the week."; return; }
+  if (m === "dates" && !dates.length || (m === "daily" || m === "weekly") && !v) { $("err").textContent = "Pick a date first."; return; }
   if (editing && !tasks[editing]) { reset(); return; }
   const id = editing || "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
   const t = {title, type: document.querySelector("[name=type]:checked").value, mode: m, daily: m === "daily",
@@ -355,9 +374,33 @@ $("f").onsubmit = e => {
   else { tasks[id] = t; saveLocal(); }
   tab = t.type;
   reset();
+  $("sheet").close();
   render();
 };
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; confirmId = null; render(); });
+const TABS = ["today", "missed", "movie", "series", "done"];
+function go(next) {
+  if (!TABS.includes(next) || next === tab) return;
+  const dir = TABS.indexOf(next) > TABS.indexOf(tab) ? "from-right" : "from-left";
+  tab = next; confirmId = null; render();
+  $("list").className = ""; void $("list").offsetWidth; $("list").className = dir;
+  document.querySelector("[data-tab=" + tab + "]").scrollIntoView({block: "nearest", inline: "nearest"});
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.tab));
+const step = n => go(TABS[TABS.indexOf(tab) + n]);
+let touch = null;
+const main = document.querySelector("main");
+main.addEventListener("touchstart", e => touch = e.touches.length === 1 && !e.target.closest("nav") ? e.touches[0] : null, {passive: true});
+main.addEventListener("touchend", e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.clientX, dy = e.changedTouches[0].clientY - touch.clientY;
+  touch = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+});
+document.addEventListener("keydown", e => {
+  if ($("sheet").open || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "ArrowRight") step(1);
+  if (e.key === "ArrowLeft") step(-1);
+});
 const rollover = () => { if (today() !== shownDay) { shownDay = today(); $("start").value = shownDay; render(); } };
 setInterval(rollover, 30000);
 document.addEventListener("visibilitychange", rollover);
